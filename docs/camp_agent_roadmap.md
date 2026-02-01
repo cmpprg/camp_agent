@@ -2,22 +2,23 @@
 
 NOTE: This document uses ASCII characters only for maximum compatibility
 
-LATEST UPDATE - Day 0 Complete (2026-02-01):
-- Day 0 scaffold complete
-- Gem structure created with Thor CLI, Faraday HTTP client
-- Config, Workspace (sandbox), Transcript, Ollama health check all functional
-- Stub agent loop in place - ready for Day 1 Ollama client implementation
-- Tests passing for config, workspace, transcript
+LATEST UPDATE - Day 1 Complete (2026-02-01):
+- Day 1 implementation complete
+- Ollama client now uses native tool calling (per Ollama docs)
+- Tool schemas defined in Ollama format
+- Response parser extracts tool calls and completion criteria
+- Tests written with webmock for Ollama API
+- Note: "reject unknown tools" validation deferred to Day 2 (when tools exist)
 
 ## Build Progress Tracker
 
 Last Updated: 2026-02-01
-Current Phase: Day 0 Complete
+Current Phase: Day 1 Complete
 
 | Day | Focus | Status | Completion Date |
 |-----|-------|--------|-----------------|
 | Day 0 | Scaffold, Repo Rules, Skeleton Wiring | COMPLETE | 2026-02-01 |
-| Day 1 | Ollama Client + Deterministic Tool Calling | NOT STARTED | - |
+| Day 1 | Ollama Client + Native Tool Calling | COMPLETE | 2026-02-01 |
 | Day 2 | Tools: read_file + replace_lines + apply_patch | NOT STARTED | - |
 | Day 3 | Agent Loop MVP-0 (do -> retrieve -> act -> stop) | NOT STARTED | - |
 | Day 4 | Ragify Integration (search_code tool) + UX polish | NOT STARTED | - |
@@ -25,7 +26,7 @@ Current Phase: Day 0 Complete
 | Day 6 | Tests + Golden Transcripts + Packaging | NOT STARTED | - |
 | Day 7 | MVP-1: Clarify -> approve -> act handshake | NOT STARTED | - |
 
-Overall Progress: 12.5% (1/8 days complete)
+Overall Progress: 25% (2/8 days complete)
 
 ---
 
@@ -63,7 +64,7 @@ Non-Goals for MVP:
 MVP-0 will:
 1. Accept a user request via CLI
 2. Retrieve context from codebase using Ragify search
-3. Call an LLM (Ollama) with strict JSON tool-call schema
+3. Call an LLM (Ollama) with native tool calling
 4. Execute read_file / replace_lines / apply_patch / create_file only
 5. Iterate for N steps or until "Completion Criteria" satisfied by agent self-report
 6. Persist a transcript of tool calls + diffs for debugging
@@ -101,12 +102,14 @@ camp_agent/
       workspace.rb              # Path sandboxing (was unnamed in original plan)
 
       ollama/
-        client.rb               # Stub - Day 1 will implement
+        client.rb               # Day 1 - IMPLEMENTED with native tool calling
         health_check.rb
+        tool_schema.rb          # Day 1 - NEW - Tool definitions in Ollama format
+        response_parser.rb      # Day 1 - NEW - Parse responses and extract tool calls
 
       agent/
-        loop.rb                 # Stub - Day 3 will implement
-        transcript.rb
+        loop.rb                 # Updated Day 1 - Uses real Ollama calls
+        transcript.rb           # Updated Day 1 - Tracks completion criteria
         # prompt_builder.rb     # Day 3
         # stop_conditions.rb    # Day 5
         # context_manager.rb    # Day 3
@@ -124,13 +127,17 @@ camp_agent/
         # adapter.rb
 
   spec/
-    spec_helper.rb
+    spec_helper.rb              # Updated Day 1 - webmock support
     camp_agent/
       cli_spec.rb
       config_spec.rb
       workspace_spec.rb
       agent/
         transcript_spec.rb
+      ollama/                   # Day 1 - NEW
+        client_spec.rb
+        response_parser_spec.rb
+        tool_schema_spec.rb
       tools/                    # Empty - Day 2
 
   .camp_agent/
@@ -199,10 +206,15 @@ NOTES from Day 0:
 
 ---
 
-## Day 1: Ollama Client + Deterministic Tool Calling [NOT STARTED]
+## Day 1: Ollama Client + Native Tool Calling [COMPLETE]
 
 Goal:
-- Make reliable local model calls and force strict tool-call JSON
+- Make reliable local model calls using Ollama's native tool calling
+
+IMPLEMENTATION NOTE (2026-02-01):
+- Originally planned custom JSON schema approach
+- CHANGED to use Ollama's native tool calling (per https://docs.ollama.com/capabilities/tool-calling)
+- This is more reliable as models are trained for this format
 
 Model Recommendations:
 - Primary: qwen2.5-coder:7b (excellent structured output, good at code)
@@ -210,35 +222,48 @@ Model Recommendations:
 - Avoid: llama2 variants (weaker at strict JSON)
 
 Tasks:
-- [ ] Implement Ollama client:
-  - [ ] chat(model:, messages:, options:) -> response text
-  - [ ] Use temperature: 0.1 for tool calls (near-deterministic)
-  - [ ] Set format: "json" in Ollama options where supported
-- [ ] Define tool-call schema (JSON only):
-  - [ ] response must be a JSON object with:
-    - [ ] "thought_summary" (short, optional)
-    - [ ] "completion_criteria" (required early)
-    - [ ] "actions" (array of tool calls)
-- [ ] Add JSON extraction with fallback:
-  - [ ] First try: parse response as pure JSON
-  - [ ] Fallback: extract from markdown code fence (```json ... ```)
-  - [ ] Fallback: regex extract first {...} block
-- [ ] Add strict JSON validation:
-  - [ ] reject unknown tools
-  - [ ] reject missing required fields
-- [ ] Add retry strategy:
-  - [ ] if invalid JSON after extraction attempts: re-prompt model with
-        "Your response was not valid JSON. Return ONLY a JSON object, no markdown."
-  - [ ] max 2 retries per turn
+- [x] Implement Ollama client:
+  - [x] chat(messages:, tools:, options:) -> ParsedResponse
+  - [x] Use temperature: 0.1 for tool calls (near-deterministic)
+  - [x] Pass tools in Ollama's native format
+- [x] Define tool schemas (ollama/tool_schema.rb):
+  - [x] All tools in Ollama's native JSON Schema format
+  - [x] read_file, replace_lines, apply_patch, create_file, search_code
+  - [x] task_complete, task_blocked (for agent signaling)
+- [x] Implement response parser (ollama/response_parser.rb):
+  - [x] Parse tool_calls from Ollama response
+  - [x] Extract content and thinking fields
+  - [x] Handle arguments as hash or JSON string
+- [x] Extract completion criteria from first response:
+  - [x] Look for explicit "completion criteria:" patterns
+  - [x] Store in transcript metadata
+- [x] Add retry strategy:
+  - [x] chat_with_retry method
+  - [x] Re-prompt if response has no tool calls and no meaningful content
+  - [x] max 2 retries per turn
+- [x] Add helper methods:
+  - [x] Client.tool_result_message(tool_name:, result:)
+  - [x] Client.assistant_message(content:, tool_calls:)
+- [x] Add tests:
+  - [x] tool_schema_spec.rb - schema validation
+  - [x] response_parser_spec.rb - parsing logic
+  - [x] client_spec.rb - API calls with webmock
+- [ ] Validate unknown tools: DEFERRED TO DAY 2
+  - Moved to Day 2 when tools/registry.rb is created
+  - Tool validation will happen at execution time, not parse time
 
 Deliverable:
-- CLI can call Ollama and parse a valid tool-call JSON response.
-- Handles markdown-wrapped JSON gracefully.
+- [x] CLI can call Ollama and parse tool call responses
+- [x] Agent loop updated to use real Ollama calls
+- [x] Completion criteria extracted and stored in transcript
 
-NOTES for Day 1:
-- raw_chat method already exists in client.rb (stubbed) - flesh it out
-- Consider adding ollama/schemas.rb for JSON schema definitions
-- Consider adding ollama/json_extractor.rb for extraction logic
+NOTES from Day 1:
+- Used Ollama's native tool calling instead of custom JSON format
+- Tools defined in tool_schema.rb in Ollama's expected format
+- Response parser handles tool_calls array from Ollama
+- Added webmock dependency for testing HTTP calls
+- Unknown tool validation deferred to Day 2 (will be in tools/registry.rb)
+- Agent loop now makes real Ollama calls (but doesn't execute tools yet)
 
 ---
 
@@ -247,6 +272,7 @@ NOTES for Day 1:
 Goal:
 - Implement safe file IO tools with sandboxing
 - Provide a spectrum from simple (replace_lines) to precise (apply_patch)
+- Add tool validation (transferred from Day 1)
 
 Tools (in order of simplicity):
 1. read_file(path, start_line=nil, end_line=nil)
@@ -255,6 +281,13 @@ Tools (in order of simplicity):
 4. create_file(path, content) - new files only
 
 Tasks:
+- [ ] Create tools/registry.rb:
+  - [ ] Register all available tools
+  - [ ] Lookup tool by name
+  - [ ] Validate tool calls (reject unknown tools) <-- TRANSFERRED FROM DAY 1
+- [ ] Create tools/base.rb:
+  - [ ] Common error handling pattern
+  - [ ] Workspace integration
 - [ ] read_file:
   - [ ] enforce workspace sandbox
   - [ ] return content with line numbers (format: "  1: line content")
@@ -286,8 +319,8 @@ Deliverable:
 
 NOTES for Day 2:
 - Workspace class already handles sandbox enforcement - tools just call workspace.resolve_path()
-- Consider tools/base.rb with common error handling pattern
-- Consider tools/registry.rb for tool lookup by name
+- Tool schemas already defined in ollama/tool_schema.rb
+- Add tools/registry.rb for tool lookup and validation
 
 ---
 
@@ -444,12 +477,14 @@ Goal:
 Tasks:
 - [ ] RSpec coverage for:
   - [x] sandbox path enforcement (attempts to escape blocked) <-- Done in Day 0
+  - [x] tool schema validation <-- Done in Day 1
+  - [x] response parser <-- Done in Day 1
+  - [x] ollama client (with webmock) <-- Done in Day 1
   - [ ] replace_lines success/failure cases
   - [ ] apply_patch success/failure cases (context mismatch, etc.)
   - [ ] create_file blocks overwrites
   - [ ] loop stop conditions (each type)
   - [ ] context truncation behavior
-  - [ ] JSON extraction from markdown fences
 - [ ] Golden transcripts:
   - [ ] Store 3-5 example transcripts in spec/fixtures/transcripts/
   - [ ] Test that transcript schema is stable
@@ -469,6 +504,7 @@ Deliverable:
 NOTES for Day 6:
 - workspace_spec.rb already tests sandbox enforcement
 - config_spec.rb and transcript_spec.rb already exist
+- Day 1 added comprehensive tests for Ollama client and response parser
 
 ---
 
@@ -575,7 +611,7 @@ These are ideas validated during MVP development. Only pursue after MVP-1 is sta
 Model defaults:
 - Primary: qwen2.5-coder:7b (best balance of speed and tool-calling reliability)
 - Temperature: 0.1 (near-deterministic for tool calls)
-- Format: JSON mode where Ollama supports it
+- Format: Native tool calling (Ollama handles structured output)
 
 Context budget defaults:
 - 6000 tokens for 8k context models

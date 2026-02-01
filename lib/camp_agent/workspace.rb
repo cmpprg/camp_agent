@@ -13,21 +13,17 @@ module CampAgent
     # Raises WorkspaceError if the path escapes the workspace or matches denylist.
     def resolve_path(path)
       # Handle both absolute and relative paths
-      absolute = if path.start_with?("/")
+      absolute = if path.start_with?('/')
                    File.expand_path(path)
                  else
                    File.expand_path(path, @root)
                  end
 
       # Security check: ensure path is under workspace root
-      unless path_under_root?(absolute)
-        raise WorkspaceError, "Path '#{path}' is outside workspace root '#{@root}'"
-      end
+      raise WorkspaceError, "Path '#{path}' is outside workspace root '#{@root}'" unless path_under_root?(absolute)
 
       # Check against denylist
-      if denied?(absolute)
-        raise WorkspaceError, "Path '#{path}' matches denylist pattern"
-      end
+      raise WorkspaceError, "Path '#{path}' matches denylist pattern" if denied?(absolute)
 
       absolute
     end
@@ -53,24 +49,24 @@ module CampAgent
       normalized_root = File.expand_path(@root)
 
       # Ensure the path starts with the root (with proper boundary)
-      normalized_path.start_with?(normalized_root + "/") || normalized_path == normalized_root
+      normalized_path.start_with?(normalized_root + '/') || normalized_path == normalized_root
     end
 
     def denied?(absolute_path)
       relative = relative_path(absolute_path)
 
       config.denylist_patterns.any? do |pattern|
-        if pattern.end_with?("/")
+        if pattern.end_with?('/')
           # Directory pattern: check if path starts with it or contains it as a component
-          dir_pattern = pattern.chomp("/")
-          relative.start_with?(dir_pattern + "/") ||
-            relative.split("/").include?(dir_pattern)
-        elsif pattern.include?("*")
+          dir_pattern = pattern.chomp('/')
+          relative.start_with?(dir_pattern + '/') ||
+            relative.split('/').include?(dir_pattern)
+        elsif pattern.include?('*')
           # Glob pattern
           File.fnmatch?(pattern, relative, File::FNM_PATHNAME)
         else
           # Exact match or suffix match
-          relative == pattern || relative.end_with?("/" + pattern)
+          relative == pattern || relative.end_with?('/' + pattern)
         end
       end
     end

@@ -19,3 +19,5 @@ Gemfile.lock
 
 # Runtime files (never check in)
 .camp_agent/
+repomix.config.json
+camp_agent_repo.md
